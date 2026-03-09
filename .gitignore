@@ -1,0 +1,15 @@
+# Seminer Projesi  
+*.pkl
+*.pyc
+__pycache__/
+.ipynb_checkpoints/
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.nav
+*.snm
+*.vrb
+*.fdb_latexmk
+*.fls

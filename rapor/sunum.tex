@@ -1,0 +1,308 @@
+\documentclass[aspectratio=169]{beamer}
+
+% Tema
+\usetheme{Madrid}
+\usecolortheme{whale}
+
+% Türkçe desteği
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[turkish]{babel}
+
+% Paketler
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+% Renk ayarları
+\definecolor{mainblue}{RGB}{41, 128, 185}
+\setbeamercolor{structure}{fg=mainblue}
+\setbeamercolor{title}{fg=white, bg=mainblue}
+\setbeamercolor{frametitle}{fg=white, bg=mainblue}
+
+% Footer
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{
+  \leavevmode%
+  \hbox{%
+  \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{author in head/foot}%
+    \usebeamerfont{author in head/foot}\insertshortauthor
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{title in head/foot}%
+    \usebeamerfont{title in head/foot}\insertshorttitle
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,right]{date in head/foot}%
+    \usebeamerfont{date in head/foot}\insertshortdate{}\hspace*{2em}
+    \insertframenumber{} / \inserttotalframenumber\hspace*{2ex}
+  \end{beamercolorbox}}%
+  \vskip0pt%
+}
+
+% Başlık bilgileri
+\title[Yıldırım Tahmini]{Makine Öğrenmesi ile Günlük Yıldırım Tahmini}
+\subtitle{Yüksekova İstasyonu Örneği}
+\author[]{} % İsminizi buraya yazın
+\institute[]{}  % Üniversite adını buraya yazın
+\date{Mart 2026}
+
+\begin{document}
+
+% ===== KAPAK =====
+\begin{frame}
+\titlepage
+\end{frame}
+
+% ===== İÇİNDEKİLER =====
+\begin{frame}{İçindekiler}
+\tableofcontents
+\end{frame}
+
+% ============================================================
+\section{Giriş}
+% ============================================================
+
+\begin{frame}{Motivasyon}
+\begin{columns}
+\column{0.55\textwidth}
+\begin{itemize}
+    \item Yıldırım olayları ciddi tehlike oluşturur:
+    \begin{itemize}
+        \item Can ve mal kayıpları
+        \item Orman yangınları
+        \item Enerji altyapısı arızaları
+        \item Havacılık güvenliği
+    \end{itemize}
+    \vspace{0.3cm}
+    \item Doğu Anadolu bölgesi konvektif aktivite açısından yoğun bir bölge
+    \vspace{0.3cm}
+    \item \textbf{Amaç:} Günlük meteorolojik gözlemlerden yıldırım tahmin modeli geliştirmek
+\end{itemize}
+\column{0.45\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../figures/aylik_yildirim_orani.png}
+\end{columns}
+\end{frame}
+
+% ============================================================
+\section{Veri Seti}
+% ============================================================
+
+\begin{frame}{Veri Seti Özellikleri}
+\begin{columns}
+\column{0.5\textwidth}
+\begin{table}
+\centering
+\footnotesize
+\begin{tabular}{ll}
+\toprule
+\textbf{Özellik} & \textbf{Değer} \\
+\midrule
+İstasyon & Yüksekova (17920) \\
+Dönem & 2015--2025 \\
+Gün sayısı & 3.920 \\
+Yıldırımlı gün & 995 (\%25.4) \\
+Yıldırımsız gün & 2.925 (\%74.6) \\
+Değişken sayısı & 8 ham \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.3cm}
+\textbf{Meteorolojik Değişkenler:}
+\begin{itemize}\footnotesize
+    \item Sıcaklık (ort/maks/min)
+    \item Bağıl nem, Basınç
+    \item Yağış, Rüzgar hızı/yönü
+\end{itemize}
+
+\column{0.5\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../figures/sinif_dagilimi.png}
+\end{columns}
+\end{frame}
+
+% ============================================================
+\section{Yöntem}
+% ============================================================
+
+\begin{frame}{Özellik Mühendisliği}
+\textbf{8 ham değişkenden 65 özellik türetildi:}
+\vspace{0.2cm}
+
+\begin{columns}
+\column{0.5\textwidth}
+\textbf{Türetilmiş Özellikler:}
+\begin{itemize}\footnotesize
+    \item \textcolor{red}{\textbf{Çiğ Noktası}} (Magnus formülü)
+    \item \textcolor{red}{\textbf{Sıcaklık Farkı}} ($T_{maks} - T_{min}$)
+    \item Basınç değişim hızı
+    \item Nem $\times$ Sıcaklık etkileşimi
+    \item Yağış $\times$ Sıcaklık etkileşimi
+    \item Çiğ noktası depresyonu
+\end{itemize}
+
+\column{0.5\textwidth}
+\textbf{Zamansal Özellikler:}
+\begin{itemize}\footnotesize
+    \item Lag özellikleri (1--3 gün)
+    \item Rolling ortalama (3, 7 gün)
+    \item Rolling standart sapma
+    \item Mevsim (sin/cos kodlama)
+    \item Rüzgar yönü (sin/cos)
+\end{itemize}
+\end{columns}
+
+\vspace{0.3cm}
+\begin{block}{Çiğ Noktası Formülü}
+$T_d = \frac{b \cdot \gamma}{a - \gamma}$, \quad $\gamma = \frac{a \cdot T}{b + T} + \ln\left(\frac{RH}{100}\right)$
+\end{block}
+\end{frame}
+
+\begin{frame}{Kullanılan Modeller}
+\begin{columns}
+\column{0.5\textwidth}
+\begin{enumerate}
+    \item \textbf{Lojistik Regresyon} — Baseline
+    \item \textbf{Random Forest}
+    \item \textbf{Gradient Boosting}
+    \item \textbf{XGBoost}
+    \item \textbf{LightGBM}
+\end{enumerate}
+
+\vspace{0.3cm}
+\textbf{Ek yaklaşımlar:}
+\begin{itemize}
+    \item SMOTE (sınıf dengesi)
+    \item class\_weight = 'balanced'
+    \item Hiperparametre opt. (RandomizedSearchCV)
+\end{itemize}
+
+\column{0.5\textwidth}
+\textbf{Değerlendirme:}
+\begin{itemize}
+    \item 80/20 stratified split
+    \item 5-katlı çapraz doğrulama
+    \item Metrikler:
+    \begin{itemize}
+        \item Accuracy
+        \item Precision, Recall, F1
+        \item \textbf{AUC-ROC} (birincil)
+    \end{itemize}
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% ============================================================
+\section{Sonuçlar}
+% ============================================================
+
+\begin{frame}{Model Karşılaştırması}
+\begin{table}
+\centering
+\footnotesize
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{AUC} \\
+\midrule
+\textbf{LightGBM} & 0.827 & 0.663 & 0.643 & 0.653 & \textbf{0.873} \\
+XGBoost & \textbf{0.832} & 0.670 & \textbf{0.663} & \textbf{0.667} & 0.872 \\
+Gradient Boosting & 0.829 & \textbf{0.724} & 0.528 & 0.611 & 0.871 \\
+Lojistik Regresyon & 0.783 & 0.551 & 0.789 & 0.649 & 0.871 \\
+RF + SMOTE & 0.813 & 0.623 & 0.663 & 0.642 & 0.866 \\
+Random Forest & 0.816 & 0.663 & 0.563 & 0.609 & 0.860 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.2cm}
+\begin{itemize}
+    \item \textbf{LightGBM} en yüksek AUC (0.873)
+    \item \textbf{XGBoost} en yüksek accuracy (\%83.2) ve F1 (0.667)
+    \item Tüm modeller 0.86--0.87 AUC aralığında $\rightarrow$ \textbf{özellik mühendisliği kritik}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{ROC Eğrileri}
+\centering
+\includegraphics[width=0.65\textwidth]{../figures/roc_egrileri.png}
+
+\vspace{0.2cm}
+\small Tüm modeller rastgele sınıflandırmadan (AUC=0.50) çok daha iyi performans göstermiştir.
+\end{frame}
+
+\begin{frame}{Confusion Matrix}
+\centering
+\includegraphics[width=0.85\textwidth]{../figures/confusion_matrisler.png}
+\end{frame}
+
+\begin{frame}{Özellik Önem Analizi}
+\begin{columns}
+\column{0.55\textwidth}
+\centering
+\includegraphics[width=\textwidth]{../figures/feature_importance.png}
+
+\column{0.45\textwidth}
+\textbf{En önemli 5 özellik:}
+\begin{enumerate}
+    \item \textcolor{red}{\textbf{Sıcaklık farkı}} (0.055)
+    \item \textbf{Maks rüzgar hızı} (0.047)
+    \item \textcolor{red}{\textbf{Çiğ noktası}} (0.045)
+    \item Min. sıcaklık (0.033)
+    \item Ort. nem (0.032)
+\end{enumerate}
+
+\vspace{0.3cm}
+\begin{alertblock}{Önemli Bulgu}
+\footnotesize Türetilmiş özellikler (çiğ noktası, sıcaklık farkı) ilk 3'te!
+\end{alertblock}
+\end{columns}
+\end{frame}
+
+% ============================================================
+\section{Tartışma ve Sonuç}
+% ============================================================
+
+\begin{frame}{Tartışma}
+\textbf{Güçlü Yönler:}
+\begin{itemize}
+    \item AUC: 0.873 — günlük verilerle yüksek başarı
+    \item Özellik mühendisliği algoritma seçiminden daha etkili
+    \item Çiğ noktası ve sıcaklık farkı anlamlı katkı sağlıyor
+\end{itemize}
+
+\vspace{0.3cm}
+\textbf{Sınırlılıklar:}
+\begin{itemize}
+    \item Tek istasyon verisi
+    \item Günlük çözünürlük (saatlik daha iyi olabilir)
+    \item Üst atmosfer verileri yok (CAPE, Lifted Index vb.)
+\end{itemize}
+
+\vspace{0.3cm}
+\textbf{Gelecek Çalışmalar:}
+\begin{itemize}
+    \item Çoklu istasyon analizi
+    \item Saatlik çözünürlükte veri
+    \item Derin öğrenme yöntemleri (LSTM, CNN)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Sonuç}
+\begin{block}{Özet}
+\begin{itemize}
+    \item 8 ham meteorolojik değişkenden \textbf{65 özellik} türetildi
+    \item \textbf{LightGBM} modeli 0.873 AUC ile en iyi performansı gösterdi
+    \item \textbf{Çiğ noktası} ve \textbf{sıcaklık farkı} en önemli türetilmiş özellikler olarak belirlendi
+    \item Özellik mühendisliği, model seçiminden daha belirleyici bulundu
+\end{itemize}
+\end{block}
+
+\vspace{0.5cm}
+\centering
+\Large\textbf{Teşekkürler}
+
+\vspace{0.3cm}
+\normalsize Sorularınız?
+\end{frame}
+
+\end{document}

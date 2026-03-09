@@ -1,0 +1,219 @@
+\documentclass[12pt, a4paper]{article}
+
+% Türkçe desteği
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[turkish]{babel}
+
+% Paketler
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{multirow}
+
+\geometry{margin=2.5cm}
+
+% Başlık
+\title{\textbf{Makine Öğrenmesi Yöntemleri ile Günlük Yıldırım Tahmini:\\Yüksekova İstasyonu Örneği}}
+\author{
+  % İsminizi buraya yazın
+}
+\date{Mart 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Bu çalışmada, Yüksekova meteoroloji istasyonunun 2015--2025 yılları arasındaki günlük meteorolojik gözlem verileri kullanılarak yıldırım olaylarının tahmini için makine öğrenmesi modelleri geliştirilmiştir. Çalışmada çiğ noktası, sıcaklık farkı, basınç değişim hızı ve nem-sıcaklık etkileşimi gibi türetilmiş özellikler oluşturulmuş; Lojistik Regresyon, Random Forest, Gradient Boosting, XGBoost ve LightGBM algoritmaları karşılaştırılmıştır. Sonuçlar, LightGBM modelinin 0.873 AUC-ROC ve \%82.7 doğruluk oranıyla en yüksek performansı sergilediğini göstermiştir. Özellik önem analizi, günlük sıcaklık farkının, maksimum rüzgar hızının ve çiğ noktasının yıldırım tahmini için en belirleyici faktörler olduğunu ortaya koymuştur.
+\end{abstract}
+
+\textbf{Anahtar Kelimeler:} Yıldırım tahmini, makine öğrenmesi, çiğ noktası, XGBoost, LightGBM, meteorolojik özellik mühendisliği
+
+\section{Giriş}
+
+Yıldırım olayları, can ve mal kayıplarına, orman yangınlarına, enerji altyapısı arızalarına ve havacılık güvenliği sorunlarına yol açabilen ciddi atmosferik tehlikelerdir \cite{Rakov2003}. Türkiye'nin coğrafi konumu ve topoğrafik yapısı nedeniyle yıldırım aktivitesi bölgeden bölgeye önemli farklılıklar göstermektedir. Doğu Anadolu bölgesindeki dağlık alanlar, konvektif aktivitenin yoğun yaşandığı bölgeler arasında yer almaktadır.
+
+Geleneksel yıldırım tahmini yöntemleri, sayısal hava tahmin modelleri ve atmosferik kararsızlık indekslerine dayanmaktadır. Ancak son yıllarda makine öğrenmesi yaklaşımları, meteorolojik verilerdeki karmaşık örüntüleri yakalama kapasiteleri sayesinde bu alanda umut verici sonuçlar ortaya koymuştur \cite{Mostajabi2019}.
+
+Bu çalışmanın amacı, Yüksekova meteoroloji istasyonunun günlük meteorolojik gözlem verilerini kullanarak ikili sınıflandırma problemi olarak yıldırım tahmini gerçekleştirmektir. Çalışmada özellikle özellik mühendisliğinin model performansına etkisi incelenmiştir.
+
+\section{Veri Seti}
+
+\subsection{Veri Kaynağı}
+
+Çalışmada Meteoroloji Genel Müdürlüğü'nden elde edilen Yüksekova (No: 17920) meteoroloji istasyonuna ait veriler kullanılmıştır. Veri seti, Mart 2015 ile Kasım 2025 arasını kapsayan 3.920 günlük gözlemden oluşmaktadır. Yıldırım verisi, Yıldırım Tespit Sistemi'nden elde edilmiştir.
+
+\subsection{Değişkenler}
+
+Veri setinde bulunan ham meteorolojik değişkenler Tablo \ref{tab:degiskenler}'de özetlenmiştir.
+
+\begin{table}[H]
+\centering
+\caption{Ham meteorolojik değişkenler}
+\label{tab:degiskenler}
+\begin{tabular}{ll}
+\toprule
+\textbf{Değişken} & \textbf{Açıklama} \\
+\midrule
+Ortalama Sıcaklık (°C) & Günlük ortalama hava sıcaklığı \\
+Maksimum Sıcaklık (°C) & Günlük en yüksek sıcaklık \\
+Minimum Sıcaklık (°C) & Günlük en düşük sıcaklık \\
+Ortalama Nem (\%) & Günlük ortalama bağıl nem \\
+Ortalama Basınç (hPa) & Günlük ortalama aktüel basınç \\
+Toplam Yağış (mm) & Günlük toplam yağış miktarı \\
+Ortalama Rüzgar Hızı (m/s) & Günlük ortalama rüzgar hızı \\
+Maks. Rüzgar Yönü ve Hızı & Günlük maksimum rüzgar yönü (yön + hız) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hedef Değişken}
+
+Hedef değişken olarak günlük yıldırım varlığı (VAR\_MI) kullanılmıştır. Yıldırım gözlenen günler 1, gözlenmeyen günler 0 olarak kodlanmıştır. Veri setinde 995 gün yıldırımlı (\%25.4), 2.925 gün yıldırımsız (\%74.6) olarak dağılım göstermektedir.
+
+\section{Yöntem}
+
+\subsection{Özellik Mühendisliği}
+
+Ham meteorolojik değişkenlerden 65 özellik türetilmiştir. Bu özellikler aşağıdaki kategorilere ayrılmaktadır:
+
+\textbf{Çiğ Noktası:} Magnus formülü kullanılarak sıcaklık ve bağıl nemden çiğ noktası ($T_d$) hesaplanmıştır:
+\begin{equation}
+T_d = \frac{b \cdot \gamma(T, RH)}{a - \gamma(T, RH)}, \quad \gamma(T, RH) = \frac{a \cdot T}{b + T} + \ln\left(\frac{RH}{100}\right)
+\end{equation}
+Burada $a = 17.27$ ve $b = 237.7$ °C olup, çiğ noktası depresyonu ($T - T_d$) atmosferik nemin yoğunlaşma potansiyelini göstermektedir.
+
+\textbf{Atmosferik Kararsızlık Göstergeleri:}
+\begin{itemize}[nosep]
+    \item Günlük sıcaklık farkı ($T_{maks} - T_{min}$): Diurnal sıcaklık aralığı
+    \item Basınç değişim hızı: Ardışık günler arası basınç farkı
+    \item Nem-sıcaklık etkileşimi: $Nem \times T_{ort}$
+    \item Yağış-sıcaklık etkileşimi: $Yağış \times T_{ort}$
+\end{itemize}
+
+\textbf{Zamansal Özellikler:}
+\begin{itemize}[nosep]
+    \item Lag özellikleri: 1, 2 ve 3 gün gecikmeli meteorolojik değerler
+    \item Rolling istatistikler: 3 ve 7 günlük hareketli ortalama ve standart sapma
+    \item Mevsimsel kodlama: Ay ve yılın günü için sinüs/kosinüs dönüşümleri
+\end{itemize}
+
+\textbf{Rüzgar Özellikleri:} Maksimum rüzgar yönü ve hızı bileşik sütunundan numerik rüzgar hızı ve yön bilgisi (sinüs/kosinüs kodlamalı) ayrıştırılmıştır.
+
+\subsection{Sınıflandırma Algoritmaları}
+
+Beş farklı makine öğrenmesi algoritması uygulanmıştır:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Lojistik Regresyon (LR):} Doğrusal sınıflandırma yöntemi (baseline)
+    \item \textbf{Random Forest (RF):} Torbalama tabanlı topluluk yöntemi
+    \item \textbf{Gradient Boosting (GB):} Ardışık artırma yöntemi
+    \item \textbf{XGBoost:} Optimize edilmiş gradient boosting uygulaması
+    \item \textbf{LightGBM:} Histogram tabanlı gradient boosting uygulaması
+\end{enumerate}
+
+Sınıf dengesizliğini ele almak için \texttt{class\_weight='balanced'} parametresi ve SMOTE (Synthetic Minority Over-sampling Technique) yöntemi uygulanmıştır. Hiperparametre optimizasyonu için RandomizedSearchCV yöntemi kullanılmıştır.
+
+\subsection{Değerlendirme Metrikleri}
+
+Model performansı, doğruluk (accuracy), kesinlik (precision), duyarlılık (recall), F1-skoru ve AUC-ROC metrikleri ile değerlendirilmiştir. Genelleştirme performansı 5-katlı tabakalı çapraz doğrulama ile ölçülmüştür.
+
+\section{Bulgular}
+
+\subsection{Model Karşılaştırması}
+
+Tablo \ref{tab:sonuclar}'da tüm modellerin test seti üzerindeki performans metrikleri sunulmuştur.
+
+\begin{table}[H]
+\centering
+\caption{Model performans karşılaştırması}
+\label{tab:sonuclar}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{AUC} \\
+\midrule
+LightGBM & 0.827 & 0.663 & 0.643 & 0.653 & \textbf{0.873} \\
+XGBoost & \textbf{0.832} & 0.670 & \textbf{0.663} & \textbf{0.667} & 0.872 \\
+Gradient Boosting & 0.829 & \textbf{0.724} & 0.528 & 0.611 & 0.871 \\
+Lojistik Regresyon & 0.783 & 0.551 & 0.789 & 0.649 & 0.871 \\
+RF + SMOTE & 0.813 & 0.623 & 0.663 & 0.642 & 0.866 \\
+Random Forest & 0.816 & 0.663 & 0.563 & 0.609 & 0.860 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+LightGBM modeli 0.873 AUC değeriyle en yüksek ayırt edicilik performansını sergilemiştir. XGBoost ise en yüksek doğruluk (\%83.2) ve F1-skoru (0.667) değerlerini elde etmiştir. Lojistik Regresyon baseline modeli dahi 0.871 AUC değerine ulaşmış olup, bu durum özellik mühendisliğinin önemini vurgulamaktadır.
+
+\subsection{ROC Eğrileri}
+
+Şekil \ref{fig:roc}'da tüm modellerin ROC eğrileri karşılaştırmalı olarak sunulmuştur. Tüm modellerin AUC değerleri 0.86--0.87 aralığında birbirine yakın performans sergilemektedir.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{../figures/roc_egrileri.png}
+\caption{Modellerin ROC eğrileri karşılaştırması}
+\label{fig:roc}
+\end{figure}
+
+\subsection{Özellik Önem Analizi}
+
+Şekil \ref{fig:fi}'da Random Forest modelinin özellik önem sıralaması sunulmuştur. En belirleyici üç özellik şunlardır:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Sıcaklık farkı} ($T_{maks} - T_{min}$): 0.055 önem skoru
+    \item \textbf{Maksimum rüzgar hızı}: 0.047 önem skoru
+    \item \textbf{Çiğ noktası}: 0.045 önem skoru
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{../figures/feature_importance.png}
+\caption{En önemli 20 özellik (Random Forest)}
+\label{fig:fi}
+\end{figure}
+
+Günlük sıcaklık farkının en önemli özellik olarak öne çıkması, atmosferik kararsızlığın yıldırım oluşumundaki kritik rolünü doğrulamaktadır. Çiğ noktası da üçüncü sırada yer alarak, türetilmiş özelliklerin model performansına önemli katkı sağladığını göstermektedir.
+
+\subsection{Mevsimsel Dağılım}
+
+Şekil \ref{fig:mevsim}'de aylık yıldırım oranları sunulmuştur. Yıldırım aktivitesinin en yoğun olduğu aylar Nisan (\%47.0) ve Mayıs (\%51.6) olarak belirlenmiştir. Bu durum, ilkbahar mevsimindeki konvektif aktivitenin bölgedeki yıldırım oluşumunda belirleyici olduğuna işaret etmektedir.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{../figures/aylik_yildirim_orani.png}
+\caption{Aylık yıldırım oranları}
+\label{fig:mevsim}
+\end{figure}
+
+\section{Tartışma}
+
+Bu çalışmada elde edilen 0.873 AUC değeri, günlük meteorolojik gözlem verilerinden yıldırım tahmininin yüksek başarıyla gerçekleştirilebileceğini göstermektedir. Özellik mühendisliğinin modeller üzerindeki etkisi son derece belirgindir; çiğ noktası, sıcaklık farkı ve basınç değişim hızı gibi türetilmiş özellikler, ham meteorolojik değişkenlerin ötesinde önemli bilgi sağlamıştır.
+
+Tüm modellerin AUC değerlerinin birbirine yakın olması (0.86--0.87), özellik mühendisliğinin algoritma seçiminden daha kritik bir rol oynadığına işaret etmektedir. SMOTE uygulamasının sınırlı katkı sağlaması, \texttt{class\_weight} parametresinin sınıf dengesizliğini yeterince ele aldığını göstermektedir.
+
+Çalışmanın sınırlılıkları arasında tek istasyona ait verilerin kullanılması, saatlik çözünürlükte verinin bulunmaması ve üst atmosfer verilerinin (CAPE, LI gibi indeksler) dahil edilmemesi sayılabilir.
+
+\section{Sonuç}
+
+Bu çalışmada, Yüksekova meteoroloji istasyonunun günlük gözlem verileri kullanılarak makine öğrenmesi tabanlı yıldırım tahmin modelleri geliştirilmiştir. Özellik mühendisliği ile 8 ham meteorolojik değişkenden 65 anlamlı özellik türetilmiş ve LightGBM modeli 0.873 AUC-ROC değeriyle en yüksek performansı sergilemiştir. Sonuçlar, çiğ noktası ve günlük sıcaklık farkının yıldırım tahmini için kritik özellikler olduğunu ortaya koymuştur.
+
+Gelecek çalışmalarda, birden fazla istasyonun dahil edilmesi, saatlik çözünürlükte verilerin kullanılması ve derin öğrenme yöntemlerinin uygulanması planlanmaktadır.
+
+\begin{thebibliography}{9}
+
+\bibitem{Rakov2003}
+V. A. Rakov ve M. A. Uman, \textit{Lightning: Physics and Effects}. Cambridge University Press, 2003.
+
+\bibitem{Mostajabi2019}
+A. Mostajabi, D. L. Finney, M. Rubinstein, ve F. Rachidi, ``Nowcasting lightning occurrence from commonly available meteorological parameters using machine learning techniques,'' \textit{npj Climate and Atmospheric Science}, cilt 2, no. 1, ss. 1--15, 2019.
+
+\end{thebibliography}
+
+\end{document}
